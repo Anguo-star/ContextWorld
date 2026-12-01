@@ -1,0 +1,450 @@
+\def\ContextWorldFull{}
+% English manuscript.
+% Chinese title: ContextWorld：潜在空间世界模型的上下文动力学适应基准
+\input{preamble}
+\ifdefined\ContextWorldFull
+\else
+  \cwExternalDocument{supplementary}
+\fi
+\begin{document}
+\maketitle
+\begingroup
+\renewcommand{\thefootnote}{}
+\makeatletter
+\def\Hy@footnote@currentHref{preprint.authornotes}
+\makeatother
+\footnotetext{\preprintauthornotes}
+\endgroup
+
+\begin{abstract}
+Latent world models learn environment dynamics to predict future states from visual observations and action sequences. These dynamics are not always fixed, and interaction history can help models adapt their predictions to different conditions. Yet low prediction error does not necessarily indicate that models have learned to adapt from interaction history. We introduce ContextWorld, a benchmark for evaluating in-context dynamics adaptation in action-conditioned latent world models without weight updates. ContextWorld uses paired counterfactual evaluations that vary interaction histories while keeping the current observation and future actions fixed. This design measures both whether predictions distinguish the correct future and whether they benefit from the corresponding history. The benchmark spans nine tasks across four environments, with separate training and evaluation data. Evaluating three latent world models, LeWM, PLDM, and DINO-WM, reveals that models trained under fixed dynamics make little use of interaction history on most tasks. Training with multiple dynamics can improve adaptation, but the effectiveness of data scaling and training strategies varies substantially across tasks. We further find that training loss can decrease while models still fail to capture dynamics from interaction history, even on the training distribution. These findings expose a gap between optimizing prediction loss and in-context dynamics adaptation, highlighting the need to evaluate whether models use interaction history to adapt their predictions.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+
+Visual world models learn environment dynamics to predict future states~\cite{ha2018worldmodels}, with latent world models performing these predictions within learned representations of visual observations~\cite{hafner2019planet,hafner2020dreamer}.
+A model trained under fixed dynamics can achieve high prediction accuracy without utilizing interaction history to adapt its predictions to current conditions.
+However, this does not necessarily mean that the model can adapt to changes in environment dynamics~\cite{wang2026context}.
+For example, visually identical objects can move different distances under the same push if surface friction differs.
+Interaction history provides evidence about these hidden physical properties.
+We investigate whether latent world models can leverage this contextual evidence to predict future states under varied dynamics \emph{without updating their weights}---an ability we term \emph{in-context dynamics adaptation}.
+
+Existing physical prediction benchmarks have examined how interaction history supports reasoning about hidden properties and future outcomes~\cite{baradel2020cophy,tung2023physionpp}.
+Evaluating in-context dynamics adaptation in latent world models requires examining not only whether predictions distinguish different dynamics, but also whether they benefit from the corresponding interaction history.
+We introduce ContextWorld (Figure~\ref{fig:protocol}) to evaluate these complementary aspects directly through action-conditioned latent predictions.
+The benchmark spans nine tasks across four environments, with separate training and evaluation data.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/protocol_overview.pdf}
+\caption{\textbf{ContextWorld overview.} (A) A recorded pusher-displacement pair with shared current observations and future actions but different histories and outcomes. Red arrows show action directions; dashed arrows mark observed endpoint displacement. The translucent outline in the lower future panel marks the T block's current pose. These annotations are not model inputs. (B) The frozen model produces latent predictions from each history. Filled circles denote predictions and open circles denote encoded true futures. Adaptation accuracy compares true futures for a fixed prediction, whereas history sensitivity compares histories for a fixed true future. Here, $d_{ij}$ is the error between the prediction from history $i$ and true future $j$. As a supplementary check, response fidelity compares the predicted difference $\Delta\hat{z}$ with the true difference $\Delta z$. All geometry in latent space is illustrative. (C) Nine tasks across four environments.}
+\label{fig:protocol}
+\end{figure*}
+
+In its paired tasks, two dynamics conditions share the same current observation and future action sequence, but produce diverging ground-truth futures.
+Because a deterministic model that ignores history receives identical inputs and yields identical predictions for both conditions, it scores at most 50\% on paired future selection.
+This paired counterfactual design restricts history-agnostic heuristics, enabling us to concurrently evaluate two aspects directly in latent space: (1) adaptation accuracy, which measures whether a model's prediction is closer to its corresponding true future than to the alternative condition's future; and (2) history sensitivity, which measures whether matching history yields lower prediction error than mismatched history.
+
+Using ContextWorld, we benchmark three representative latent world models: LeWM~\cite{maes2026leworldmodel}, PLDM~\cite{sobal2025pldm}, and DINO-WM~\cite{zhou2025dinowm}.
+We find that models trained under fixed dynamics make negligible use of interaction history across most tasks.
+To examine how this adaptation ability can be acquired, we evaluate the effects of multi-dynamics training, data scaling, and training strategies.
+Our experiments reveal that the effectiveness of these training choices varies substantially across tasks.
+We further find that training loss can decrease while models still fail to use interaction history to distinguish dynamics conditions, even on the training distribution.
+This reveals a gap between optimizing prediction loss and in-context dynamics adaptation.
+
+Our main contributions are:
+\begin{itemize}
+\item \textbf{ContextWorld benchmark.} We introduce nine tasks involving hidden dynamics across four environments, with separate training and evaluation data. The benchmark includes paired counterfactual evaluations that measure adaptation accuracy and history sensitivity directly from action-conditioned latent predictions.
+\item \textbf{Systematic evaluation.} We benchmark three representative latent world models across data scales and training strategies, revealing substantial differences in adaptation across tasks. We further show that training loss can decrease even when models fail to leverage interaction history on the training distribution.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related-work}
+
+\paragraph{Visual world models.}
+Visual world models learn environment dynamics to simulate and predict future states.
+Early frameworks~\cite{ha2018worldmodels} combined learned visual representations with recurrent dynamics to support internal policy training.
+Subsequent methods advanced this paradigm through online planning (PlaNet~\cite{hafner2019planet}) and policy learning via imagined latent trajectories (Dreamer~\cite{hafner2020dreamer}).
+While these early approaches rely on pixel-level image reconstruction to learn representations, Joint-Embedding Predictive Architectures (JEPAs)~\cite{lecun2022path} shift the training objective toward predicting target representations directly without reconstructing pixels.
+This principle has been applied to masked spatial regions (I-JEPA~\cite{assran2023ijepa}) and extended to temporal video representation learning (V-JEPA~\cite{bardes2024vjepa}).
+To support robotic planning, V-JEPA~2~\cite{assran2025vjepa2} introduces an action-conditioned predictor trained on robot interactions atop pretrained video representations.
+
+Action-conditioned latent world models also differ in how they obtain their visual representations.
+DINO-WM~\cite{zhou2025dinowm} trains a predictive dynamics model on frozen pretrained features for planning from offline trajectories.
+In contrast, PLDM~\cite{sobal2025pldm} jointly optimizes the visual encoder and the predictor using reward-free offline data.
+To stabilize joint training, LeWM~\cite{maes2026leworldmodel} simplifies the objective to a latent prediction loss and a single representation regularizer.
+We benchmark these three paradigms to evaluate how structural choices influence in-context dynamics adaptation.
+
+\paragraph{In-context adaptation.}
+When environment dynamics differ between training and deployment, interaction history provides a signal for adaptation without requiring weight updates.
+Meta-reinforcement learning~\cite{beck2025metarl} leveraged this principle by training agents to adapt from limited experience across tasks.
+RL$^2$~\cite{duan2016rl2} implicitly stores interaction history within a recurrent network's hidden state, while PEARL~\cite{rakelly2019pearl} infers a task representation from experience to condition the policy.
+Paralleling large language models, which learn from in-context examples without parameter updates~\cite{brown2020fewshot,dong2024icl}, this adaptation paradigm has been extended to visual world models.
+
+Within world models, context guides predictions of action outcomes in new environments.
+OSWM~\cite{ferreira2024oswm} pretrains a transformer on synthetic dynamics, using observed state transitions as context to forecast futures.
+L2World~\cite{wang2026context} distinguishes using context to identify previously seen environments from learning new dynamics.
+It studies the effects of context length and training environment diversity through multi-step prediction errors and context perturbations.
+For robotic control, ICWM~\cite{wang2026icwm} employs task-agnostic interaction history to adapt policies to unseen camera viewpoints without weight updates, using ablations over correct, absent, and mismatched contexts to validate history reliance.
+
+\paragraph{Benchmarks.}
+To evaluate adaptation across environments, existing benchmarks introduce controlled variations in dynamics, appearance, or task rules.
+Meta-World~\cite{yu2020metaworld} and Procgen~\cite{cobbe2020procgen} test generalization across manipulation tasks and procedurally generated levels.
+CausalWorld~\cite{ahmed2021causalworld} and CARL~\cite{benjamins2023context} vary environment properties, while the XLand series (XLand-MiniGrid~\cite{nikulin2024xland}, XLand-100B~\cite{nikulin2025xland100b}) evaluates policy adaptation from interaction history across distributions of tasks.
+
+% Queue the task overview early so the two-column float shares a page with Task Design.
+\begin{table*}[t]
+\centering
+\caption{Overview of the nine tasks evaluating in-context dynamics adaptation across four environments. History length $h$ counts context observations (including the current observation) provided to the model. Sampling details and simulation settings appear in Appendices~\ref{app:input-sampling} and~\ref{app:dataset-splits}.}
+\label{tab:tasks}
+\begin{tabularx}{\textwidth}{@{}llcX@{}}
+\toprule
+Task & Environment & History length $h$ & What history helps the model predict \\
+\midrule
+Speed & TwoRoom & 3 & How far the agent moves under the same action \\
+Pusher displacement & PushT & 3 & Whether the same action moves the pusher a shorter or longer distance \\
+Arm mass & Reacher & 3 & How the same torque changes arm motion \\
+Action delay & TwoRoom & 7 & When an action takes effect \\
+Contact friction & PushT & 3 & How friction changes object motion during contact \\
+Motion damping & PushT & 3 & How quickly object motion decays after contact ends \\
+Gripper carry rule & Cube & 3 & Whether a closed gripper carries the cube \\
+Door traversability & TwoRoom & 3 & Whether a visually identical door permits passage \\
+Portal exit & TwoRoom & 3 & Where the agent emerges after entering the same portal \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+For physical prediction, several benchmarks focus on counterfactual reasoning and hidden property inference.
+CoPhy~\cite{baradel2020cophy} asks models to predict outcomes after changes to a scene's initial configuration, using the original trajectory as evidence of hidden properties.
+Filtered-CoPhy~\cite{janny2022filteredcophy} ensures the observed trajectory contains sufficient information for the counterfactual prediction.
+ComPhy~\cite{chen2022comphy} probes reasoning regarding hidden mass and charge through predictive and counterfactual video querying.
+Physion++~\cite{tung2023physionpp} tests whether interaction history helps predict future contact in paired trials that share the same current observation but differ in physical properties, assessing this understanding via auxiliary readout classifiers.
+
+Beyond visual domains, a recent time-series benchmark~\cite{zhang2026mechanism} reveals that low prediction error can coexist with incorrect response directions when actions change.
+This echoes our finding of a mismatch between prediction-loss minimization and true dynamics adaptation.
+A remaining question is when action-conditioned latent world models learn to leverage history for accurate prediction.
+ContextWorld addresses this gap through controlled comparisons across models, tasks, data scales, and training strategies.
+
+
+\section{ContextWorld Benchmark}
+\label{sec:benchmark}
+
+ContextWorld is designed to evaluate in-context dynamics adaptation---specifically, whether models use interaction history to accurately predict future states conditioned on an action sequence.
+This section formalizes the prediction setting, describes how we construct the tasks and datasets, and explains the paired evaluation protocol and metrics.
+
+\subsection{Problem Formulation}
+\label{sec:problem}
+
+To isolate in-context adaptation from weight updates, model parameters $\theta$ remain fixed during evaluation.
+The model receives exclusively visual observations and actions.
+For a target horizon $\tau$, the model receives an interaction history $H_t$, comprising interleaved visual observations up to time $t$ and their executed actions, alongside a future action sequence $A_{t:t+\tau-1}$.
+The prediction and its target are
+\begin{equation}
+\begin{aligned}
+\hat z_{t+\tau} &= f_\theta(H_t,A_{t:t+\tau-1}),\\
+z_{t+\tau} &= e_\theta(o_{t+\tau}).
+\end{aligned}
+\label{eq:prediction-setting}
+\end{equation}
+Here, $o_{t+\tau}$ is the ground-truth observation at time $t+\tau$, and $e_\theta$ is the model's target encoder, which is also frozen.
+Predictions are evaluated directly against these encoded targets in latent space.
+
+
+\subsection{Task Design}
+\label{sec:tasks}
+
+We construct nine tasks across four environments by varying physical parameters and interaction rules.
+These environments are TwoRoom navigation~\cite{zhou2025dinowm}, PushT~\cite{chi2023diffusionpolicy}, Reacher from the DeepMind Control Suite~\cite{tassa2018control}, and Cube from OGBench~\cite{park2025ogbench}.
+Figure~\ref{fig:protocol} illustrates the task design, and Table~\ref{tab:tasks} summarizes the tasks and their history lengths.
+Models are trained separately for each task, and DINO-WM keeps its pretrained visual encoder frozen.
+
+Our main design is to test whether models can use interaction history to predict different outcomes when the current observation and future actions alone cannot distinguish the underlying dynamics.
+For six tasks---pusher displacement, arm mass, contact friction, motion damping, gripper carry rule, and portal exit---we construct pairs of samples that share the same current observation and future action sequence but have different interaction histories and ground-truth futures.
+Each sample is generated through a continuous simulation under fixed dynamics.
+We check relevant physical states, such as velocity and contact state, at the prediction point, since identical images do not necessarily imply identical physical states.
+For tasks where the two conditions cannot naturally share a starting position, we exchange their starting positions to prevent the initial images from revealing the dynamics condition.
+A model that ignores history therefore cannot distinguish the two futures within a pair (Appendix~\ref{app:trajectory-pairing}).
+
+The other three tasks examine history-based prediction through their respective task protocols.
+For Speed, we compare predictions conditioned on histories generated at different speeds, while keeping the current observation and query actions fixed.
+The model must achieve lower prediction error with the history corresponding to the target speed than with any alternative history.
+Evaluation includes seen speeds, interpolation, and extrapolation, while the main results use unseen interpolation speeds.
+For Action Delay, the model receives seven observation frames to infer action delays ranging from 0 to 10 simulator steps.
+Since the main prediction horizon is five steps, delays of 5--10 produce the same response within this horizon and are grouped into one of six equally weighted response groups (Appendix~\ref{app:delay-groups}).
+For Door traversability, the model uses preceding interactions to predict whether a door is passable or blocked.
+Both rules appear during training, while Test uses 42 previously unseen door positions to evaluate generalization to new positions.
+
+\subsection{Dataset Construction and Splits}
+\label{sec:data}
+
+To evaluate models on unseen interaction rollouts, all nine tasks provide trajectory-disjoint Training, Development, and Test splits. Crucially, the Test set is reserved for final evaluation, while the Development set supports method and checkpoint selection. Across the six paired tasks, Action Delay, and Door Traversability, models are evaluated on unseen trajectories under dynamics conditions or rules represented in training. In contrast, the speed task assesses parameter generalization, with the main Test results reported for unseen speeds held out within the training range. Each paired task provides up to 32,768 training pairs, alongside 256 balanced counterfactual pairs in each evaluation split (Table~\ref{tab:dataset-sizes}, Appendix~\ref{app:dataset-splits}).
+
+\subsection{Evaluation Protocol and Metrics}
+\label{sec:evaluation}
+
+Prediction error alone does not establish in-context dynamics adaptation: models may reduce errors shared across dynamics conditions without predicting their differences.
+Conversely, selecting the correct future does not guarantee an accurate conditional response: Appendix~\ref{app:scoring-controls} shows that a small predicted difference can still yield perfect future-selection accuracy.
+We therefore evaluate two aspects: Adaptation Accuracy and History Sensitivity.
+We additionally report Normalized Response Error (NRE) and Multi-Step Prediction Error ($E/B$) to assess conditional response and complete rollout errors.
+
+\paragraph{Adaptation Accuracy ($A_{\mathrm{future}}$).}
+For each of the six paired tasks, let $i\in\{1,\ldots,N\}$ index the $N$ counterfactual pairs, with dynamics conditions $A$ and $B$.
+Let $z_i^A,z_i^B$ be the encoded ground-truth futures and $\hat z_i^A,\hat z_i^B$ the predictions from their respective histories.
+Write $d(x,y)$ for the mean squared error between latent representations $x$ and $y$.
+A prediction is correct if it is strictly closer to the future under its own condition than to the alternative:
+\begin{equation}
+\begin{aligned}
+I_i^A &= \mathbf{1}[d(\hat z_i^A,z_i^A)<d(\hat z_i^A,z_i^B)],\\
+I_i^B &= \mathbf{1}[d(\hat z_i^B,z_i^B)<d(\hat z_i^B,z_i^A)].
+\end{aligned}
+\end{equation}
+Here $\mathbf{1}[\cdot]$ equals one if its condition holds and zero otherwise.
+The percentage accuracy is
+\begin{equation}
+A_{\mathrm{future}}=\frac{100}{2N}\sum_{i=1}^{N}(I_i^A+I_i^B).
+\label{eq:future-score}
+\end{equation}
+Because the current observation and future actions are shared, a deterministic model ignoring history makes identical predictions for the two conditions and scores at most 50\%; ties count as failures.
+Speed, action delay, and door traversability follow their own scoring rules (Appendix~\ref{app:evaluation-details}).
+
+\paragraph{History Sensitivity (History win rate).}
+We test whether matching history reduces prediction error by keeping the current observation, future actions, and true future fixed while swapping the history.
+For paired tasks, define
+\begin{equation}
+\begin{aligned}
+J_i^A &= \mathbf{1}[d(\hat z_i^A,z_i^A)<d(\hat z_i^B,z_i^A)],\\
+J_i^B &= \mathbf{1}[d(\hat z_i^B,z_i^B)<d(\hat z_i^A,z_i^B)].
+\end{aligned}
+\end{equation}
+The History win rate in percent is
+\begin{equation}
+A_{\mathrm{history}}=\frac{100}{2N}\sum_{i=1}^{N}(J_i^A+J_i^B).
+\end{equation}
+Unlike adaptation accuracy, which compares two targets for a fixed prediction, History win rate compares predictions from two histories against a fixed target; ties count as failures.
+The other tasks use their corresponding history comparisons (Appendix~\ref{app:evaluation-details}).
+
+\begin{table}[!b]
+\centering
+\footnotesize
+\caption{Training schemes.
+Mixed combines original-environment and ContextWorld training windows at a $1:1$ sampling ratio.
+Original $\rightarrow$ Mixed starts from an Original checkpoint, with Joint updating the visual encoder and Frozen Encoder keeping it fixed.
+DINO-WM uses a frozen pretrained visual encoder in all schemes.}
+\label{tab:training-schemes}
+\begin{tabularx}{\columnwidth}{@{}p{.38\columnwidth}XXc@{}}
+\toprule
+Scheme & Start & Data & Encoder \\
+\midrule
+Original & Initial & Original & Updated$^\dagger$ \\
+Mixed & Initial & Mixed & Updated$^\dagger$ \\
+Original $\to$ Mixed (Joint) & Original & Mixed & Updated \\
+Original $\to$ Mixed (Frozen Encoder) & Original & Mixed & Frozen \\
+\bottomrule
+\end{tabularx}
+\par\smallskip
+\begin{minipage}{\columnwidth}
+\footnotesize
+Initial weights are random for LeWM and PLDM. DINO-WM uses a pretrained visual encoder and a random predictor.
+$^\dagger$DINO-WM keeps its encoder frozen in every scheme; its continued-training scheme is labeled Original $\to$ Mixed.
+Other modules remain trainable; native training losses are retained.
+\end{minipage}
+\end{table}
+
+\input{tables/test_metrics_main}
+
+\paragraph{Normalized Response Error (NRE).}
+To assess whether predicted differences between conditions match the true differences, define $\Delta z_i=z_i^B-z_i^A$ and $\Delta\hat z_i=\hat z_i^B-\hat z_i^A$.
+We compute
+\begin{equation}
+\mathrm{NRE}=\frac{\sum_i\|\Delta\hat z_i-\Delta z_i\|^2}{\sum_i\|\Delta z_i\|^2},
+\label{eq:response-error}
+\end{equation}
+where $\|\cdot\|$ is the Euclidean norm in latent space and the denominator must be positive.
+An NRE of 0 means the predicted difference is exact; a zero predicted difference gives NRE equal to 1.
+Differences cancel errors shared across conditions, so low NRE does not guarantee accurate complete predictions.
+Multi-condition tasks use their task-specific response comparisons.
+
+\paragraph{Multi-Step Prediction Error ($E/B$).}
+We evaluate open-loop autoregressive predictions at simulator steps 5, 10, 15, 20, and 25, without intermediate ground-truth observations.
+Let $q$ index evaluation scenes; $k$, dynamics conditions; $c$, shared future action sequences; and $t$, the five evaluation times.
+Scene $q$ contains $K_q$ conditions and $C_q$ action sequences, with $T=5$ times.
+Let $\hat z_{qkct}$ and $z_{qkct}$ denote predicted and true latent states, and let $\bar z_{qct}=K_q^{-1}\sum_k z_{qkct}$ be the mean true future across conditions for the same scene, actions, and time.
+The scene-level prediction error $L_q$ and mean-future reference error $B_q$ are
+\begin{equation}
+\begin{aligned}
+L_q &=\frac{1}{K_qC_qT}\sum_{k,c,t}\|\hat z_{qkct}-z_{qkct}\|^2,\\
+B_q &=\frac{1}{K_qC_qT}\sum_{k,c,t}\|z_{qkct}-\bar z_{qct}\|^2.
+\end{aligned}
+\end{equation}
+We report their aggregate ratio~\cite{murphy1988skill}:
+\begin{equation}
+E/B=\frac{\sum_q L_q}{\sum_q B_q},
+\label{eq:complete-error}
+\end{equation}
+where $E=\sum_q L_q$ and $B=\sum_q B_q$ are the total prediction and reference errors, respectively, with $B>0$.
+Lower is better: $E/B=0$ means exact predictions, while $E/B=1$ matches the mean-future reference error.
+For equally weighted conditions sharing the current observation and future actions, this reference minimizes squared error among predictions that ignore the dynamics condition~\cite{gneiting2011point}; thus a deterministic history-independent model cannot achieve $E/B<1$.
+
+
+For the history diagnostic, we also report normalized history gain $G_H$.
+Let $\hat z_{qhct}$ be the prediction using history from condition $h$, while $z_{qkct}$ is the true future under condition $k$, with the same current observation and future actions.
+The aggregate matching- and mismatched-history errors are
+\begin{equation}
+\begin{aligned}
+E_+ &= \sum_q \frac{1}{K_qC_qT}
+\sum_{k,c,t}\|\hat z_{qkct}-z_{qkct}\|^2,\\
+E_- &= \sum_q \frac{1}{K_qC_qT}
+\sum_{k,c,t}\frac{1}{K_q-1}\sum_{h\ne k}
+\|\hat z_{qhct}-z_{qkct}\|^2.
+\end{aligned}
+\end{equation}
+The mismatched error averages equally over all $K_q-1$ alternative histories.
+We compute
+\begin{equation}
+G_H = \frac{E_- - E_+}{B},
+\label{eq:history-gain}
+\end{equation}
+using the same reference error $B$ as above.
+A positive $G_H$ means matching history reduces prediction error; unlike History win rate, it measures the size of this reduction and does not imply accurate prediction.
+
+\paragraph{Evaluation Scope and Reporting.}
+Adaptation Accuracy, History win rate, and NRE use Test for the main benchmark, as do multi-step prediction and additional mechanism analyses; training-query analyses use Training.
+The main task queries and extended multi-step evaluations differ in future actions and prediction horizons.
+Latent errors are measured in each checkpoint's own target representation and do not provide a common physical error scale across models.
+We report means and standard deviations across available training runs.
+For multi-step prediction, source-cluster bootstrap intervals reflect sampling uncertainty for the evaluated checkpoints, not training-run variability (Appendix~\ref{app:evaluation-details}).
+We separately report CEM planning success in the original environments to assess retention of existing control capabilities (Section~\ref{sec:experiments}).
+
+\section{Experiments}
+\label{sec:experiments}
+
+
+\subsection{Experimental Setup}
+\label{sec:experimental-setup}
+
+\paragraph{Evaluated models.}
+We evaluate three action-conditioned latent world models:
+DINO-WM~\cite{zhou2025dinowm}, which uses frozen pretrained DINOv2 features;
+PLDM~\cite{sobal2025pldm}, which jointly trains its visual encoder and predictor;
+and LeWM~\cite{maes2026leworldmodel}, which combines latent prediction with representation regularization.
+All weights remain fixed during evaluation.
+As the models also differ in architecture and training objectives, their performance cannot be attributed solely to representation-learning strategies.
+
+\paragraph{Training schemes.}
+We compare four schemes (Table~\ref{tab:training-schemes}).
+Original uses only fixed-dynamics data, whereas Mixed combines original-environment and ContextWorld training windows at a $1:1$ ratio.
+We compare Mixed training from initialization with fine-tuning from an Original checkpoint; the latter includes an additional 10 epochs of Original training.
+
+For LeWM and PLDM, Joint and Frozen Encoder fine-tuning share the same Original initialization and training data, differing in whether the visual encoder is updated.
+The projector and other modules remain trainable, so freezing the encoder does not fix the entire latent representation.
+
+Models are trained separately for each task.
+We assess retention of original-environment control performance using CEM planning~\cite{deboer2005cem}.
+Additional optimization details are provided in Appendix~\ref{app:training-settings}.
+
+
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\columnwidth]{figures/multistep_prediction.pdf}
+\caption{\textbf{Multi-step prediction on pusher displacement (Test).} Each rollout step spans five simulator steps without new observations. Prediction error is divided by the error of predicting the mean future representation across dynamics conditions. Ratios are computed within each checkpoint's representation, then averaged over runs. These extended queries differ from the one-step tasks; additional results appear in Appendix~\ref{app:additional-results}.}
+\label{fig:multistep-prediction}
+\end{figure}
+
+
+\subsection{Adaptation Results}
+\label{sec:adaptation-results}
+
+Models trained only under fixed dynamics achieve future-selection accuracy near 50\% on most of the seven binary tasks (Table~\ref{tab:test-results}).
+ContextWorld training improves accuracy on several tasks, including arm mass for LeWM and PLDM, but not consistently across tasks.
+
+Under Mixed training, LeWM and PLDM achieve 97.70\% and 100.00\% accuracy on action delay, compared with 16.65\% for DINO-WM.
+In contrast, DINO-WM outperforms both models on pusher displacement, reaching 97.66\%.
+All three models achieve at least 99.83\% on door traversability.
+No model consistently leads across tasks.
+
+Strong task-query performance does not always extend to accurate multi-step prediction.
+On pusher displacement, LeWM and PLDM under Original $\rightarrow$ Mixed (Frozen Encoder) achieve Test History win rates of 98.83\% and 99.80\%, with NRE of 0.128 and 0.101, respectively.
+However, their aggregate multi-step Test $E/B$ values remain above the mean-future reference (1.436 and 1.448) under extended actions and horizons (Figure~\ref{fig:multistep-prediction}).
+
+
+
+\subsection{Effects of Training Choices}
+\label{sec:training-effects}
+
+Freezing the visual encoder during fine-tuning has task-dependent effects.
+For LeWM, it improves contact friction Test accuracy from 50.39\% to 86.13\%, but reduces arm mass accuracy from 87.30\% to 77.15\% (Figure~\ref{fig:scaling-comparisons}b; Table~\ref{tab:test-results}).
+These comparisons use the same initialization, training data, and duration, while the projector and other modules remain trainable.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/scaling_comparisons.pdf}
+\caption{\textbf{Data scaling and encoder freezing on Test.} (a) LeWM and PLDM on pusher displacement with 2,048 versus 32,768 ContextWorld training pairs; original-environment data are unchanged. (b) Joint versus frozen-encoder fine-tuning on the same three tasks for both models. Each comparison uses the same Original checkpoint and task data. Bars show accuracy (\%). Training epochs are fixed. Full results and run counts appear in Table~\ref{tab:test-metrics-full} and Appendix~\ref{app:data-scale}.}
+\label{fig:scaling-comparisons}
+\end{figure}
+
+Increasing ContextWorld training pairs from 2,048 to 32,768 substantially improves LeWM's pusher-displacement accuracy under Original $\to$ Mixed (Joint), while Mixed remains near chance (Figure~\ref{fig:scaling-comparisons}a).
+PLDM improves under both schemes, with smaller accuracy gains than LeWM joint fine-tuning.
+NRE also decreases under joint fine-tuning (Appendix~\ref{app:data-scale}).
+Both data scales use the same number of training updates.
+
+Increasing model capacity from 18M to 183M parameters yields no consistent Test accuracy gain for LeWM and PLDM on contact friction and motion damping under the tested 10-epoch recipe (Appendix~\ref{app:model-capacity}).
+This comparison scales both the visual encoder and predictor.
+
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/training_evidence.pdf}
+\caption{\textbf{Lower prediction loss does not ensure an accurate conditional response.} PLDM on contact friction, Original $\to$ Mixed (Joint). Recorded prediction loss falls by 18.05\% from epochs 5 to 10, while training-query NRE stays near the zero-response reference of 1. Loss uses mixed training batches; NRE is measured on fixed paired training queries at epochs 5 and 10. Their adaptation accuracy is 49.51\% and 49.71\%, respectively. Full scheme and task comparisons appear in Figure~\ref{fig:training-evidence-full}.}
+\label{fig:training-evidence}
+\end{figure}
+
+
+\subsection{Prediction Loss and Adaptation}
+\label{sec:loss-adaptation}
+
+To examine whether weak adaptation reflects poor generalization or insufficient learning of conditional dynamics, we compare prediction loss and NRE on fixed training queries at epochs 5 and 10 (Figure~\ref{fig:training-evidence}).
+
+For PLDM on contact friction, joint training reduces prediction loss by 18.05\%, while training-query NRE remains near 1, indicating an inaccurate conditional response even on training data.
+On motion damping with the encoder frozen, prediction loss changes little, while NRE improves but remains high (Figure~\ref{fig:training-evidence-full}).
+The effect of encoder freezing also differs across tasks: it improves conditional responses on friction but worsens them on damping, consistent with the Test results.
+
+These findings show that reducing prediction loss does not necessarily produce accurate history-conditioned dynamics predictions, even on the training distribution.
+
+
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+ContextWorld provides a benchmark for evaluating in-context dynamics adaptation in latent visual world models under frozen weights.
+Through nine tasks across four environments, its paired counterfactual protocol measures whether models use interaction history to distinguish futures under different dynamics.
+Evaluations of LeWM, PLDM, and DINO-WM show that fixed-dynamics training yields limited adaptation, while multi-dynamics training can improve performance, with substantial variation across models, tasks, and training strategies.
+Moreover, prediction loss can decrease even when conditional responses remain inaccurate on training queries.
+These findings demonstrate that conventional prediction-loss optimization does not necessarily yield reliable in-context dynamics adaptation.
+ContextWorld offers a controlled evaluation framework for measuring this capability and assessing future training approaches designed to improve history-conditioned prediction.
+
+
+\cwSaveMainCounters
+
+\section*{LLM Usage Statement}
+OpenAI ChatGPT/GPT was used for reviewer-style feedback on the manuscript.
+The highest level of involvement was Generate for writing and editing, related
+work and citations, code and implementation, experiments, figures, and data
+preparation. The authors reviewed, edited, or approved tool-generated material.
+The tool assisted with editing or refining author-produced research ideas,
+hypotheses, claims, or conclusions (Assist).
+The authors reviewed all AI-assisted outputs, checked the code and analyses for
+correctness, and take full responsibility for all submitted content.
+
+{\small
+\bibliographystyle{ieeenat_fullname}
+\bibliography{references}
+}
+
+\ifdefined\ContextWorldFull
+  \clearpage
+  \appendix
+  \input{appendix}
+\fi
+\end{document}

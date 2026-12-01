@@ -1,0 +1,1 @@
+Independent preprint source. Compile main.tex using pdfLaTeX and BibTeX (or latexmk -pdf main.tex). Main paper and appendix are combined. Author order, affiliations, internship markers and contact email are specified in authors.tex.
