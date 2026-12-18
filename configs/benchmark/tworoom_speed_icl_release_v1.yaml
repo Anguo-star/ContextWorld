@@ -1,0 +1,257 @@
+schema_version: 1
+release_id: contextworld_tworoom_speed_icl_history3_v1
+release_status: public_test_release_candidate
+released_date: "2026-07-21"
+
+scope:
+  environment: TwoRoom
+  capability: hidden_agent_speed_from_history
+  history_tokens: 3
+  context_transitions: 2
+  action_block_raw_steps: 5
+  target_horizons_action_blocks: [1, 2, 3, 5]
+  public_tracks:
+    - seen_for_multi
+    - unseen_interpolation
+    - extrapolation_low
+    - extrapolation_high
+  public_test_included: true
+  sealed_test_included: false
+
+runtime:
+  supported_adapters:
+    - stable_worldmodel_lewm
+    - stable_worldmodel_pldm
+  contextworld:
+    repository: https://github.com/Anguo-star/ContextWorld
+    package_version: 0.1.0
+    source_sha256:
+      contextworld/benchmarks/adapters.py: cc9e758b7081a57251e8cd026e9ac9ff8a17e3f300d52f464bdad871edcf26b2
+      contextworld/benchmarks/causal_data_contract.py: 202d8a1cc57ac9ec24924f0e995cc42b8fea7b026d55465e8f7cdb102759788e
+      contextworld/benchmarks/speed_icl_data.py: 7b382d7931e7bbe8907b67e092e396f3c8aa05fe64cb8e5c25721c3fed2ba148
+      contextworld/benchmarks/speed_release_shadow.py: 149f3521803fdc7884e72592a63fdb7891f63342d69c1b354cb23bb0f650456f
+      contextworld/benchmarks/speed_icl_score.py: 0d7d52667eea0a29badcac1cee1047f3a2d56d55f65a59a0fd7a086a77601a1e
+      contextworld/benchmarks/speed_icl_cli.py: 886aa06cb57cf9f660868b89ab1c334a411ac82f84adf3f14ea3115956b878b0
+      contextworld/evaluation/icl_model.py: d9386f688ad268dc6f712d9ee41910ac7097bee8016a2efa84cd193cd02ee69c
+      contextworld/evaluation/protocol.py: a80ca5d5f67f39ea5d82a14d7960d8f30ff64c85dc81268631e242092ec7cf05
+      contextworld/paths.py: d401ee87b5a803f37323a2fb4632fb3686bfec5472a817d431ec6e05d9a3447f
+      contextworld/training/tworoom_data.py: 4affd45f137a00d42cce0c90b9f7de5668eda4d9feb80dc9ef369bae6c94c3c8
+      contextworld/synthesis/stablewm.py: dcb66bb9965bcc8597955443e71860483051ab003d071345ff434b153757e1d5
+      contextworld/synthesis/manifest.py: 8882069ba2e4c0810d7694db68526335c46aea70e204dafacc5ac962796867e8
+      scripts/train_tworoom_step1.py: 49571d58e832e55f79a2c79c67a696f16de7bc616c61c41661e712338754e4cb
+      scripts/eval_tworoom_speed_cube_fixed_candidate.py: 978bf4b81c96381a7c5c37a9560cd36d4df4560ab5688387826f3b757f5ce637
+      scripts/eval_tworoom_speed_cube_planning.py: 22184323ec39ab049c94df2c73af31465c6ebcf881b2d351d112756afe7e794c
+      scripts/audit_tworoom_speed_causal_data.py: 992767b6dab47d724b455f856e574ee14315f9fef5949798a0dadfebd55a0887
+      scripts/build_tworoom_speed_portable_shadow.py: ec07af6e351882791c43743854c7d8c5dc6ebee8b98479d041f93a0d6612465f
+      configs/benchmark/tworoom_speed_isolated_v2.yaml: d4d438c10f6ca4f5a74d5a1725fd00e5b81b11c2d28a9a58d771c6903666eae1
+      configs/benchmark/tworoom_original_ability_reconstruction_v1.yaml: 65e3da088a3cff18a66f407b0d03c740b250ead86da5f94d2456f67588fb9bf0
+      configs/benchmark/tworoom_speed_multistep_extrap_v5.yaml: 2d45894614da32f29266051bdb3a54d1a2f0d07683e02ac7739353cc84214db9
+      configs/benchmark/tworoom_speed_cube_eval_v2.yaml: 387e5bd678ccf04e5ced9cd967b218f2014feefade09a0c5ab6989e2df62f2e9
+  stable_worldmodel:
+    source: https://github.com/galilai-group/stable-worldmodel
+    repo: upstream/stable-worldmodel
+    expected_ref: 5864b74980f6ed328fd0045e777b3865962eff43
+  extension_contract: contextworld.benchmarks.adapters.SpeedICLModelAdapter
+
+training:
+  protocol: configs/benchmark/tworoom_speed_isolated_v2.yaml
+  paired_training_seeds: [3072, 4096, 5120]
+  original:
+    source: https://huggingface.co/datasets/quentinll/lewm-tworooms
+    license: MIT
+    filename: tworoom.h5
+    environment_variable: CONTEXTWORLD_TWOROOM_H5
+    bundled_artifact_path: upstream/lewm-tworooms/tworoom.h5
+    bytes: 12775849984
+    sha256: 129a36aa93ea0de488d2bcc876e396de9e3907bf66c6aae6394e542ef6a6d623
+    split:
+      strategy: episode_heldout
+      seed: 3072
+      train_episodes: 9000
+      heldout_episodes: 1000
+  recipes:
+    original_reference:
+      display_name: 只用原 TwoRoom 数据训练的基础能力对照
+      model_id: M_origheldout
+      benchmark_config: configs/benchmark/tworoom_original_ability_reconstruction_v1.yaml
+      profile: formal
+      epoch_size_global: 1314816
+      validation_epoch_size: 12288
+      optimizer_steps: 6420
+      training_seeds: [3072]
+      groups: {original: 1.0}
+      required_for_method_submission: false
+    single_speed_control:
+      display_name: 原 TwoRoom 数据与单一速度合成数据各占一半
+      model_id: M_speed_single_v2
+      benchmark_config: configs/benchmark/tworoom_speed_isolated_v2.yaml
+      profile: additive
+      epoch_size_global: 2629632
+      validation_epoch_size: 12288
+      optimizer_steps: 12840
+      training_seeds: [3072, 4096, 5120]
+      groups: {original: 0.5, speed_single_v2: 0.5}
+      required_for_method_submission: true
+    multi_speed_target:
+      display_name: 原 TwoRoom 数据与 32 档速度合成数据各占一半
+      model_id: M_speed_multi_v2
+      benchmark_config: configs/benchmark/tworoom_speed_isolated_v2.yaml
+      profile: additive
+      epoch_size_global: 2629632
+      validation_epoch_size: 12288
+      optimizer_steps: 12840
+      training_seeds: [3072, 4096, 5120]
+      groups: {original: 0.5, speed_multi_v2: 0.5}
+      required_for_method_submission: true
+  synthetic:
+    single_speed_control:
+      data_root: artifacts/synthesis/data/tworoom_speed_single_matched_v2
+      catalog: artifacts/synthesis/catalogs/tworoom_speed_single_matched_v2.json
+      catalog_sha256: 69823c341aa55cf5b48db3d6daba9fea2ed20c246ba25a6e224e8a778bf3955b
+      manifest: artifacts/synthesis/manifests/tworoom_speed_single_matched_v2.jsonl
+      manifest_sha256: ebd8a0dd5c6a03f3a10c4eb0e24745ebec5eb512ca57ab792fd522258fe44b69
+      report: artifacts/synthesis/reports/tworoom_speed_single_matched_v2.json
+      report_sha256: 5cd4b8faa430f89c2d4bfbcb4fa44ea1bab3c42aa61956dd5c59dd2517c3ddb8
+      train_scenarios: 512
+      validation_scenarios: 96
+      data_tree_files: 1824
+      data_tree_bytes: 6405310504
+      data_tree_sha256: 497bd668ef2d45f21fd838680db16aa291f150a6c25b63cc168d797d423dbcbb
+      speeds: [5.0]
+    multi_speed_target:
+      data_root: artifacts/synthesis/data/tworoom_speed_full_v1
+      catalog: artifacts/synthesis/catalogs/tworoom_speed_full_v1.json
+      catalog_sha256: a8ab2fed2602ade7e00e5a9ebb0b0a6ecb29ab41bc0645bda185bab71cbd8c1d
+      manifest: artifacts/synthesis/manifests/tworoom_speed_full_v1.jsonl
+      manifest_sha256: 1815b2b4b6d2a03249b0f6642b4adc779554c65a7114c57e3731556d74024290
+      report: artifacts/synthesis/reports/tworoom_speed_full_v1.json
+      report_sha256: a0ffaeb90947a854d70d54a542a1d519c8e9bdc66aa2c0693e2aabb02c568241
+      train_scenarios: 512
+      validation_scenarios: 96
+      data_tree_files: 1824
+      data_tree_bytes: 6478493614
+      data_tree_sha256: a125c3ed1f5f07a5be0957bbea3748a985636a248c65d8c198afab7083f5ab0d
+      speeds: [2.6, 2.7, 2.8, 2.9, 3.1, 3.3, 3.5, 3.7, 3.8, 3.9,
+               4.1, 4.2, 4.4, 4.5, 4.7, 5.0, 5.1, 5.3, 5.5, 5.7,
+               5.9, 6.1, 6.2, 6.3, 6.6, 6.7, 6.8, 7.0, 7.2, 7.3,
+               7.8, 7.9]
+
+evaluation:
+  source_protocol: configs/benchmark/tworoom_speed_multistep_extrap_v5.yaml
+  normalizer: artifacts/splits/tworoom_original_train_s3072_normalizer.json
+  normalizer_sha256: a9e4b443bbac0d7a4e2d9d9f84d40ac40936556ffadfc7af0b0ce4fe4afed42c
+  build_report: artifacts/evaluation/history3/speed_multistep_extrap_v5/catalogs/build_report.json
+  build_report_sha256: bacc4d64a4cd6f6f24c268b1667c90347c23719eca3ac7c094224dee08f22b6d
+  causal_data_audit: artifacts/evaluation/history3/speed_continuous_causal_audit.json
+  causal_data_audit_sha256: 35498c5a7fcb0c9b0cf42ded3c0e3a6412aafb67fa7f0fcd471f42839b18aec2
+  eval_seeds: [42, 43, 44, 45, 46, 47]
+  queries_per_reference_speed_per_seed: 50
+  tracks:
+    seen_for_multi:
+      relation: training_seen
+      speeds: [3.1, 5.1, 7.0]
+      catalog: artifacts/evaluation/history3/speed_multistep_extrap_v5/catalogs/seen_for_multi.json
+      catalog_sha256: a6c60c2e7f695ead8eb9b5c1668e1d575d4ea4ba33ff22d1798470187ebbd2e2
+    unseen_interpolation:
+      relation: heldout_within_training_range
+      speeds: [3.4, 4.8, 6.9]
+      catalog: artifacts/evaluation/history3/speed_multistep_extrap_v5/catalogs/unseen_interpolation.json
+      catalog_sha256: 1578da1f2db8a5feddb6f32bd78840562fe12a591e6bae65d241224151f854f6
+    extrapolation_low:
+      relation: below_training_range
+      speeds: [1.75, 1.95, 2.15, 2.35]
+      catalog: artifacts/evaluation/history3/speed_multistep_extrap_v5/catalogs/extrapolation_low.json
+      catalog_sha256: aadf9b1d70a0c4a87aea0df24e58e33a44f78b775f275fd308aad0e66a2e9d28
+    extrapolation_high:
+      relation: above_training_range
+      speeds: [8.25, 8.75, 9.50, 10.25]
+      catalog: artifacts/evaluation/history3/speed_multistep_extrap_v5/catalogs/extrapolation_high.json
+      catalog_sha256: 0094a050ca1b2153faddb12d1cd81aeb6dd0a327d1f0cf5d6e489d90c5d79b2a
+
+scoring:
+  target: checkpoint_native_encoder_of_frozen_true_future_pixels
+  online_environment_calls: 0
+  teacher_forcing_future_frames: false
+  primary_reader_metrics:
+    - matching_to_other_loss_ratio
+    - query_win_rate_vs_other_mean
+    - strict_query_win_rate_vs_every_other
+  raw_diagnostic: native_latent_mse_within_checkpoint_only
+  track_weighting: never_pool_tracks
+  horizon_weighting: never_pool_horizons
+  single_model_submission:
+    minimum_models: 1
+    claim: descriptive_model_score
+  method_submission:
+    target_training_seeds: 3
+    paired_single_speed_control_seeds: 3
+    claim: training_attributed_speed_icl
+  core_claim_tracks: [seen_for_multi, unseen_interpolation]
+  extrapolation_tracks: [extrapolation_low, extrapolation_high]
+
+planning:
+  role: supporting_utility_metrics
+  required_for_speed_icl_prediction_claim: false
+  runtime: stable_worldmodel_only
+  source_protocol: configs/benchmark/tworoom_speed_cube_eval_v2.yaml
+  build_report: artifacts/evaluation/history3/speed_isolated_v2/catalogs/build_report.json
+  build_report_sha256: ced88250892f759f36180320af4c636b4e055988fd4b8cd20ccb82496644a91a
+  eval_seeds: [42, 43, 44, 45, 46, 47]
+  evaluations_per_speed_condition_per_seed: 50
+  tracks:
+    seen_for_multi:
+      speeds: [3.1, 5.1, 7.0]
+      catalog: artifacts/evaluation/history3/speed_isolated_v2/catalogs/seen_for_multi.json
+      catalog_sha256: f8bb83e008398378e71c9345de13144b52f08b9bcb6ad02653deddc2020a9152
+    unseen_interpolation:
+      speeds: [3.4, 4.8, 6.9]
+      catalog: artifacts/evaluation/history3/speed_isolated_v2/catalogs/unseen_interpolation.json
+      catalog_sha256: b26b8e52ee1cc8dcb5b46442c747382aa1847dcff77e4b73e8afc62e7c6f570f
+  fixed_candidate:
+    candidates: 300
+    horizon_action_blocks: 10
+    metrics:
+      - exact_query_dynamics_regret_px
+      - cost_vs_true_distance_spearman
+  cem:
+    execution_budget_raw_steps: 100
+    deadline_budgets_raw_steps: [50, 75, 100]
+    horizon_action_blocks: 10
+    receding_horizon_action_blocks: 5
+    candidates: 300
+    iterations: 30
+    topk: 30
+    metrics:
+      - success_rate_by_execution_budget
+      - final_distance_px
+      - normalized_distance_auc
+      - steps_to_success
+
+reference_results:
+  one_step_prediction:
+    path: artifacts/evaluation/history3/speed_next_latent_v4/final_summary.json
+    sha256: 9a28952d18f8eb14738ff27e032623fc686ea71793e5c2afc0bb3a543f2e229c
+  multistep_and_extrapolation:
+    path: artifacts/evaluation/history3/speed_multistep_extrap_v5/final_summary.json
+    sha256: b49b5cc10ae30286f2a28fa6a2fd66c342626bede67ddbc51156ad0b4252acc7
+  planning_and_retention:
+    path: artifacts/evaluation/history3/speed_isolated_v2/final_summary.json
+    sha256: 3f07b2405405037f843f40858ec4586260b75351af4b88e7c61179396bb09030
+
+portable_shadow:
+  root: artifacts
+  owned_file_tree:
+    files: 19
+    bytes: 18676032
+    sha256: ef40861d801afe54aabf0cbd42d6de16da02dee36939b2f4f0d7a76c4ad314bc
+  shared_files:
+    - artifacts/splits/tworoom_original_train_s3072_normalizer.json
+  catalog_directories:
+    artifacts/evaluation/history3/speed_multistep_extrap_v5/catalogs:
+      files: 5
+      bytes: 10598363
+      sha256: 62784691aa3c10de3b9e5b1dc1c16a20582750795bdc4cc6c561f58581785618
+    artifacts/evaluation/history3/speed_isolated_v2/catalogs:
+      files: 4
+      bytes: 538489
+      sha256: f49a086937991499426a84efa608a8deabfa44d0acf6b65a3593bd24116b833f
